@@ -110,6 +110,7 @@ tbody tr:last-child th, tbody tr:last-child td { border-bottom: 0; }
 .lane i.goal { background: var(--green); }
 .noplan { color: var(--muted); font-size: 1rem; }
 .note { color: var(--muted); font-size: 1rem; margin-top: 0.75rem; }
+.wait { margin-top: 1rem; padding: 0.7rem 0.9rem; border-radius: 0.6rem; background: var(--yellow); color: var(--on-yellow); font-weight: 700; font-size: 1rem; }
 
 /* Dialog */
 dialog { width: calc(100% - 1.5rem); max-width: 28rem; max-height: 88vh; max-height: 88dvh; padding: 0; border: 0; border-radius: 1rem; background: var(--bg); color: var(--ink); overflow: hidden; }
@@ -164,6 +165,7 @@ dialog::backdrop { background: rgba(10, 16, 32, 0.6); }
     </div>
     <p class="date" id="date"></p>
   </header>
+  <p id="wait" class="wait" role="status" hidden></p>
 
   <main id="home">
     <section aria-labelledby="h-today">
@@ -236,7 +238,12 @@ let me = store.get('pm.me');
 let boardWeek = 0;                // 0 = denne uge, 1 = sidste uge
 let dlg = null;                   // { mode: 'me' | 'pick-other' | 'acts-other', person }
 let reloadWhenIdle = false;
-const pending = new Set();
+let server = null;                // seneste tilstand fra serveren (eller fra telefonens cache)
+let queue = [];                   // registreringer, der venter på at blive sendt
+let flushing = false, inFlight = null;
+try { queue = JSON.parse(store.get('pm.queue') || '[]'); } catch (e) { queue = []; }
+const saveQueue = () => store.set('pm.queue', JSON.stringify(queue));
+const same = (a, b) => a.dato === b.dato && a.navn === b.navn && a.aktivitet === b.aktivitet;
 let adm = null;                   // data til administrationssiden
 let kode = store.get('pm.kode') || '';
 const isAdmin = () => location.hash === '#admin';
@@ -279,10 +286,21 @@ async function api(path, body) {
   return res.json();
 }
 
+/* Det, der vises = serverens tal + det, der venter i køen. */
+function merged() {
+  const s = Object.assign({}, server, { log: server.log.slice() });
+  queue.forEach((q) => {
+    if (q.op === 'undo') s.log = s.log.filter((e) => !same(e, q));
+    else if (!s.log.some((e) => same(e, q))) s.log.push({ dato: q.dato, navn: q.navn, aktivitet: q.aktivitet });
+  });
+  return s;
+}
+
 function setState(s, fromServer) {
   s.persons.sort((a, b) => a.localeCompare(b, 'da'));
-  state = s;
+  server = s;
   if (fromServer) { store.set('pm.state', JSON.stringify(s)); store.set('pm.at', String(Date.now())); }
+  state = merged();
   render();
 }
 
@@ -300,26 +318,47 @@ async function refresh() {
   }
 }
 
-async function logTraining(navn, aktivitet, undo) {
-  const key = navn + '|' + aktivitet;
-  if (pending.has(key)) return;
-  pending.add(key);
-  const today = todayIso();
-  const before = state.log;
-  state.log = undo
-    ? before.filter((e) => !(e.dato === today && e.navn === navn && e.aktivitet === aktivitet))
-    : before.concat([{ dato: today, navn, aktivitet }]);
+/* Hvert tryk lægges i en kø i telefonen og sendes straks. Uden net bliver det liggende til senere. */
+function logTraining(navn, aktivitet, undo) {
+  const item = { op: undo ? 'undo' : 'log', navn, aktivitet, af: me || navn, dato: todayIso() };
+  if (queue.some((q) => same(q, item) && q.op === item.op)) return;
+  const i = queue.findIndex((q) => same(q, item) && q !== inFlight);
+  if (i >= 0) queue.splice(i, 1);   // ophæver et tryk, der endnu ikke er sendt
+  else queue.push(item);
+  saveQueue();
+  state = merged();
   render();
-  try {
-    const fresh = await api(undo ? '/api/undo' : '/api/log', { navn, aktivitet, af: me });
-    pending.delete(key);
-    setState(fresh, true);
-  } catch (e) {
-    pending.delete(key);
-    state.log = before;
-    render();
-    toast(undo ? 'Kunne ikke fortryde. Tjek forbindelsen, og prøv igen.' : 'Træningen blev ikke gemt. Tjek forbindelsen, og prøv igen.');
+  flush(true);
+}
+
+async function flush(announce) {
+  if (flushing || !queue.length || !server) return;
+  flushing = true;
+  let dropped = 0, waiting = false;
+  while (queue.length) {
+    const item = inFlight = queue[0];
+    try {
+      const fresh = await api(item.op === 'undo' ? '/api/undo' : '/api/log', item);
+      queue.shift(); saveQueue();
+      setState(fresh, true);
+    } catch (e) {
+      if (e.status !== 400) { waiting = true; break; }   // intet net eller serveren er nede: prøv igen senere
+      queue.shift(); saveQueue(); dropped++;             // serveren afviser: personen eller planen er ændret
+      state = merged(); render();
+    }
   }
+  inFlight = null;
+  flushing = false;
+  if (dropped) toast('En registrering blev afvist, fordi planen er ændret.');
+  else if (waiting && announce) toast('Gemt på telefonen. Sendes, når der er net igen.', true);
+  showWaiting();
+  if (reloadWhenIdle && !dlg && !queue.length) location.reload();
+}
+
+function showWaiting() {
+  const n = queue.length;
+  $('wait').hidden = !n || flushing;
+  $('wait').textContent = n === 1 ? '1 registrering venter på net. Den sendes automatisk.' : n + ' registreringer venter på net. De sendes automatisk.';
 }
 
 /* ---------- visning ---------- */
@@ -381,6 +420,7 @@ function boardHtml() {
 
 function render() {
   if (!state) return;
+  showWaiting();
   const admin = isAdmin();
   $('home').hidden = admin;
   $('admin').hidden = !admin;
@@ -671,8 +711,8 @@ async function demoApi(path, b) {
       D.log.push({ id: D.seq++, dato, person_id: id, aktivitet: b.aktivitet, af: b.af || b.navn, tidspunkt: '' });
     }
   };
-  if (path === '/api/log') addLog(t);
-  if (path === '/api/undo') D.log = D.log.filter((l) => !(l.dato === t && l.person_id === pid(b.navn) && l.aktivitet === b.aktivitet));
+  if (path === '/api/log') addLog(b.dato || t);
+  if (path === '/api/undo') D.log = D.log.filter((l) => !(l.dato === (b.dato || t) && l.person_id === pid(b.navn) && l.aktivitet === b.aktivitet));
   if (path === '/api/admin/person') {
     if (!b.navn) bad('Feltet mangler: navn');
     if (D.persons.some((p) => p.id !== b.id && p.navn.toLowerCase() === b.navn.toLowerCase())) bad('Navnet findes allerede');
@@ -716,12 +756,14 @@ if (!DEMO) {
     navigator.serviceWorker.register('/sw.js').catch(() => {});
     navigator.serviceWorker.addEventListener('message', (e) => {
       if (!e.data || e.data.type !== 'updated') return;
-      if (dlg || pending.size) reloadWhenIdle = true; else location.reload();
+      if (dlg || flushing) reloadWhenIdle = true; else location.reload();
     });
   }
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') refresh(); });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') refresh().then(() => flush()); });
+  window.addEventListener('online', () => flush());
+  setInterval(() => { if (queue.length && document.visibilityState === 'visible') flush(); }, 30000);
 }
-refresh();
+refresh().then(() => flush());
 </script>
 </body>
 </html>

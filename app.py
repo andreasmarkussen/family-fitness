@@ -16,6 +16,7 @@ from store import Store
 ROOT = Path(__file__).parent
 TZ = ZoneInfo("Europe/Copenhagen")
 LOG_DAYS = 120  # så langt tilbage sender vi loggen til telefonen
+MAX_LATE_DAYS = 7  # så gammel må en registrering være, når telefonen sender den efter at have været uden net
 
 
 def load_env():
@@ -71,6 +72,19 @@ def entry(b):
     return pid, akt
 
 
+def entry_date(b):
+    """Dagen, trykket hører til. Telefonen sender den med, så en registrering uden net lander på rette dag."""
+    if not b.get("dato"):
+        return today()
+    try:
+        d = date.fromisoformat(str(b["dato"]))
+    except ValueError:
+        raise Bad("Ugyldig dato")
+    if not -1 <= (today() - d).days <= MAX_LATE_DAYS:  # -1: telefonen kan være i en tidszone foran
+        raise Bad("Datoen er for gammel")
+    return d
+
+
 # ---------- forsiden ----------
 @app.get("/api/state")
 def api_state():
@@ -82,14 +96,16 @@ def api_log():
     b = body()
     pid, akt = entry(b)
     af = text(b, "af", 60, required=False) or b["navn"]
-    store.add_log(today().isoformat(), pid, akt, af, datetime.now(TZ).strftime("%H:%M"))
+    d = entry_date(b)
+    store.add_log(d.isoformat(), pid, akt, af, datetime.now(TZ).strftime("%H:%M") if d == today() else "")
     return jsonify(state())
 
 
 @app.post("/api/undo")
 def api_undo():
-    pid, akt = entry(body())
-    store.del_log(today().isoformat(), pid, akt)  # kun dagens registrering kan fortrydes
+    b = body()
+    pid, akt = entry(b)
+    store.del_log(entry_date(b).isoformat(), pid, akt)
     return jsonify(state())
 
 

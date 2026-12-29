@@ -1,5 +1,5 @@
 // Starter fra cache og henter en nyere version i baggrunden.
-const CACHE = 'paa-maal-v3';
+const CACHE = 'family-fitness-v3';
 const SHELL = ['/', '/manifest.webmanifest', '/static/icon-192.png', '/static/icon-512.png', '/static/apple-touch-icon.png'];
 
 self.addEventListener('install', (e) => {

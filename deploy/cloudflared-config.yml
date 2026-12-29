@@ -1,6 +1,6 @@
 # Kopiér til /etc/cloudflared/config.yml
 # xn--p-ml-qoac.dk er på-mål.dk skrevet med punycode
-tunnel: paa-maal
+tunnel: family-fitness
 credentials-file: /home/BRUGER/.cloudflared/TUNNEL-ID.json
 ingress:
   - hostname: familie.xn--p-ml-qoac.dk

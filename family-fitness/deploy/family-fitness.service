@@ -1,0 +1,15 @@
+[Unit]
+Description=Sundstrup Superstars – familiens træningslog
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=BRUGER
+WorkingDirectory=/opt/family-fitness
+EnvironmentFile=/opt/family-fitness/.env
+ExecStart=/opt/family-fitness/.venv/bin/gunicorn -w 1 --threads 4 -b 127.0.0.1:8080 app:app
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
