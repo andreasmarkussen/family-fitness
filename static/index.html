@@ -671,7 +671,7 @@ document.querySelector('.seg').addEventListener('click', (e) => {
   const b = e.target.closest('button');
   if (b) { boardWeek = Number(b.dataset.week); render(); }
 });
-window.addEventListener('hashchange', () => { if (dlg) closeDialog(); render(); window.scrollTo(0, 0); });
+window.addEventListener('hashchange', () => { if (dlg) closeDialog(); if (isAdmin()) adm = null; render(); window.scrollTo(0, 0); });
 
 let toastTimer;
 function toast(msg, ok) {
@@ -751,6 +751,15 @@ async function demoApi(path, b) {
 
 /* ---------- start: vis fra cache, hent derefter nyt ---------- */
 if (!DEMO) {
+  /* Henter friske data fra serveren. Rører ikke en åben admin-formular eller kodefeltet. */
+  function sync() {
+    if (document.visibilityState !== 'visible') return;
+    if (isAdmin()) {
+      if (adm) api('/api/admin/data').then((r) => { adm = r.admin; setState(r.state, true); }).catch(() => {});
+      return;
+    }
+    refresh().then(() => flush());
+  }
   try { const saved = store.get('pm.state'); if (saved) setState(JSON.parse(saved), false); } catch (e) { /* ødelagt cache: hent forfra */ }
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('/sw.js').catch(() => {});
@@ -759,7 +768,8 @@ if (!DEMO) {
       if (dlg || flushing) reloadWhenIdle = true; else location.reload();
     });
   }
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') refresh().then(() => flush()); });
+  document.addEventListener('visibilitychange', sync);
+  setInterval(sync, 60000);
   window.addEventListener('online', () => flush());
   setInterval(() => { if (queue.length && document.visibilityState === 'visible') flush(); }, 30000);
 }
