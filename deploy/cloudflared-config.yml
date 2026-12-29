@@ -1,0 +1,8 @@
+# Kopiér til /etc/cloudflared/config.yml
+# xn--p-ml-qoac.dk er på-mål.dk skrevet med punycode
+tunnel: paa-maal
+credentials-file: /home/BRUGER/.cloudflared/TUNNEL-ID.json
+ingress:
+  - hostname: familie.xn--p-ml-qoac.dk
+    service: http://localhost:8080
+  - service: http_status:404
