@@ -4,5 +4,5 @@ tunnel: family-fitness
 credentials-file: /home/BRUGER/.cloudflared/TUNNEL-ID.json
 ingress:
   - hostname: familie.xn--p-ml-qoac.dk
-    service: http://localhost:8080
+    service: http://localhost:8787
   - service: http_status:404

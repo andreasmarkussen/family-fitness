@@ -1,6 +1,6 @@
 # Sundstrup Superstars – arkitektur
 
-Version 1.1, 29. december 2026. Tekniske beslutninger og deres begrundelse. Funktionel beskrivelse står i `PRD.md`, installation i `README.md`.
+Version 1.2, 29. december 2026. Tekniske beslutninger og deres begrundelse. Funktionel beskrivelse står i `PRD.md`, installation i `README.md`.
 
 ## Overblik
 
@@ -10,12 +10,14 @@ Telefon (iPhone/Android)
         |  HTTPS, JSON
 Cloudflare (DNS + Tunnel)   familie.på-mål.dk
         |  cloudflared, udgående forbindelse
-Linux-maskine
-  gunicorn 127.0.0.1:8080  ->  Flask (app.py)  ->  SQLite (data/superstars.db)
-  systemd: family-fitness.service        cron: backup.py
+Linux i WSL
+  Produktion  /opt/family-fitness     gunicorn 0.0.0.0:8787    ->  Flask (app.py)  ->  SQLite (data/superstars.db)
+              systemd: family-fitness.service, bruger www-data   cron: backup.py
+  Udvikling   ~/gh/family-fitness     Flask 127.0.0.1:8786     ->  egen SQLite-fil
+              ops/deploy.py kopierer herfra til produktion
 ```
 
-Ingen porte er åbne mod internettet. Tunnelen er eneste vej ind og peger kun på port 8080.
+Tunnelen `family-fitness` peger på `localhost:8787`. Produktion lytter på alle adresser, så den kan også nås direkte fra Windows-maskinen og, afhængigt af WSL's netværksopsætning, fra lokalnettet.
 
 ## Beslutninger
 
@@ -28,7 +30,7 @@ Ingen porte er åbne mod internettet. Tunnelen er eneste vej ind og peger kun p�
 
 ### 2. Flask og gunicorn
 
-**Valg:** Flask-app i én fil, kørt af gunicorn med 1 worker og 4 tråde.
+**Valg:** Flask-app i én fil, kørt af gunicorn med 1 worker og 4 tråde. Adresse og port kommer fra `HOST` og `PORT` i mappens `.env`.
 **Begrundelse:** Mindst mulig kode og drift. Én proces passer til SQLite og til belastningen.
 **Konsekvens:** Hver forespørgsel åbner sin egen databaseforbindelse. Skalerer ikke ud over én maskine, hvilket ikke er et behov.
 
@@ -55,7 +57,7 @@ Ingen porte er åbne mod internettet. Tunnelen er eneste vej ind og peger kun p�
 
 **Valg:** Det valgte navn gemmes i `localStorage`. Administrationens API kræver headeren `X-Admin-Kode`, som sammenlignes med `ADMIN_KODE` fra `.env`. Er den tom, er administrationen åben.
 **Begrundelse:** Login er en barriere for de ældste, og linket deles kun i familien.
-**Konsekvens:** Alle med linket kan læse alt og registrere for alle. Koden ligger i klartekst i `.env` og i telefonens `localStorage`. CSV-eksporten er et almindeligt link og sender koden som `?kode=`, så den kan stå i serverlog og browserhistorik. Siden har `noindex` og `robots.txt` med Disallow.
+**Konsekvens:** Alle med linket kan læse alt og registrere for alle. Koden ligger i klartekst i `.env` og i telefonens `localStorage`. CSV-eksporten er et almindeligt link og sender koden som `?kode=`, så den kan stå i serverlog og browserhistorik. Siden har `noindex` og `robots.txt` med Disallow. Fordi produktion lytter på alle adresser, gælder det samme for alle, der kan nå maskinen på lokalnettet, uden om Cloudflare.
 
 ### 7. Kø i telefonen til registreringer
 
@@ -78,14 +80,41 @@ Ingen porte er åbne mod internettet. Tunnelen er eneste vej ind og peger kun p�
 
 ### 10. Hosting via Cloudflare Tunnel
 
-**Valg:** `cloudflared` som systemd-tjeneste, DNS-rute til `familie.xn--p-ml-qoac.dk` (punycode for på-mål.dk).
+**Valg:** `cloudflared` som egen systemd-tjeneste, DNS-rute til `familie.xn--p-ml-qoac.dk` (punycode for på-mål.dk).
 **Begrundelse:** Gratis, HTTPS uden certifikathåndtering, ingen åbne porte hjemme.
-**Konsekvens:** Appen er nede, når maskinen eller hjemmenettet er nede. Telefonerne viser da cachede data.
+**Egen tunnel:** Siden kører på tunnelen `family-fitness` med egen konfiguration (`~/.cloudflared/family-fitness.yml`) og egen tjeneste (`cloudflared-family-fitness`). Maskinens anden tunnel, `cf-dev-tunnel`, bærer udviklingssiderne på portene 81xx og dannes af en generator. De to er bevidst to forskellige metoder med hver sin portserie (87xx og 81xx), så en genstart eller ny generering af udviklingstunnelen ikke rammer familiens app. Prisen er en ekstra `cloudflared`-proces.
+**Konsekvens:** Appen er nede, når Windows-maskinen sover, WSL er lukket, eller hjemmenettet er nede. Telefonerne viser da cachede data og gemmer registreringer i køen. systemd skal være slået til i `/etc/wsl.conf`. Det er ikke afprøvet, om tjenesten alene holder WSL kørende.
 
 ### 11. Backup
 
 **Valg:** `backup.py` bruger SQLites backup-API, kørt natligt af cron. De seneste 30 kopier beholdes i `data/backup/`.
 **Konsekvens:** Kopierne ligger på samme disk som databasen. De beskytter mod fejlsletning, ikke mod diskfejl.
+
+### 12. To miljøer i hver sin mappe
+
+**Valg:** Samme kode kører fra to mapper. Alt, der adskiller dem, står i mappens egen `.env` (`HOST`, `PORT`, `ADMIN_KODE`), og databasen ligger relativt til mappen.
+
+| | Udvikling | Produktion |
+|---|---|---|
+| Mappe | `~/gh/family-fitness` | `/opt/family-fitness` |
+| Adresse | `127.0.0.1:8786` | `0.0.0.0:8787` |
+| Proces | Flask i debug-tilstand | gunicorn under systemd |
+
+**Begrundelse:** Ingen miljønavne eller forgreninger i koden. To porte giver to oprindelser i browseren, så service worker, cache og `localStorage` ikke blandes.
+**Konsekvens:** `.env` og `data/` er ikke i git og kopieres aldrig ved udrulning. Data flyttes kun i hånden, se README. Der er ingen skemamigrering: tabeller oprettes med `CREATE TABLE IF NOT EXISTS`, så en ændret kolonne kræver en manuel `ALTER TABLE` i begge databaser.
+
+### 13. Udrulning med `ops/deploy.py`
+
+**Valg:** Et script i udviklingsmappen, kun med Pythons standardbibliotek, kopierer til produktion. Det bruger en positivliste: `*.py` i roden, `requirements.txt`, `.env.example` og `static/`. Filer skrives via en midlertidig fil og `os.replace`.
+**Begrundelse:** En positivliste kan ikke komme til at kopiere `data/` eller `.env`, og nye moduler i roden kommer med uden at ændre scriptet. `*.md`, `ops/` og `deploy/` hører til udvikling og holdes ude af produktion.
+**Forløb:** sammenlign, tag databasekopi, kopiér, fjern forældede filer, installér afhængigheder ved ændrede krav, genstart, tjek `/api/state`. En kopi af de sidst installerede krav gemmes i `.venv/requirements.installed`, så en mislykket installation prøves igen.
+**Konsekvens:** Der er ingen tilbagerulning. En fejlslagen udrulning rettes ved at udrulle den forrige version fra git. systemd-enheden og tunnelkonfigurationen kopieres ikke; de installeres i hånden.
+
+### 14. Ejerskab og rettigheder
+
+**Valg:** `/opt/family-fitness` ejes af gruppen `webdevops` med skriveret for gruppen og setgid på mapperne. Tjenesten kører som `www-data` med gruppen `webdevops` og `UMask=0002`.
+**Begrundelse:** Alle webudviklere kan udrulle, og tjenesten kan skrive databasen og dens WAL-filer, uanset hvem der sidst udrullede.
+**Konsekvens:** `deploy.py` sætter 664 på det, den kopierer. Filer, der kopieres i hånden, f.eks. en database fra udvikling, skal have `chmod 664`, ellers kan tjenesten ikke skrive til dem. `.env` har 660, så koden til administration kun kan læses af gruppen.
 
 ## Datamodel
 
@@ -119,16 +148,18 @@ Skrivende kald på forsiden svarer med hele den nye tilstand. Admin-kald svarer 
 | `app.py` | Ruter, validering, admin-kontrol |
 | `store.py` | Skema, startdata og alle SQL-kald |
 | `backup.py` | Sikkerhedskopi |
+| `ops/deploy.py` | Udrulning til produktion; kopieres ikke selv |
 | `static/index.html` | Hele klienten, inklusive administration og demo-data til forhåndsvisning |
 | `static/sw.js` | Service worker |
 | `static/manifest.webmanifest`, ikoner | Tilføj til hjemmeskærm |
-| `deploy/` | systemd-enhed og cloudflared-konfiguration |
-| `.env` | `ADMIN_KODE`, `PORT`, eventuelt `DB_PATH` |
+| `deploy/` | systemd-enheder til appen og tunnelen samt tunnelens konfiguration; installeres i hånden |
+| `.env` | `HOST`, `PORT`, `ADMIN_KODE`, eventuelt `DB_PATH`; én pr. mappe |
 
 ## Status og kendte begrænsninger
 
 - **Afprøvet:** API mod SQLite, forsiden og administrationen i en mobilbrowser, admin-kode, service worker-registrering, registrering uden net med genstart fra cache og afsendelse, når nettet er tilbage.
-- **Ikke afprøvet:** Cloudflare Tunnel, systemd-enheden, rigtige iPhone- og Android-telefoner, opdatering fra en gammel til en ny version på en installeret telefon.
+- **`ops/deploy.py`:** afprøvet mod midlertidige mapper (første udrulning, ændring, sletning, databasekopi, prøvekørsel). Genstart, tjek af tjenesten og gruppeskift er ikke afprøvet.
+- **Ikke afprøvet:** WSL-netværk, Cloudflare Tunnel, systemd-enheden, rigtige iPhone- og Android-telefoner, opdatering fra en gammel til en ny version på en installeret telefon.
 - **Ingen automatiske tests i projektet.** Afprøvningen blev kørt som engangsscripts.
 - **Navnesammenligning** uden hensyn til store og små bogstaver virker kun for a-z, ikke for æ, ø og å.
 - **Ingen begrænsning på antal kald.** Koden til administration kan gættes ved gentagne forsøg.

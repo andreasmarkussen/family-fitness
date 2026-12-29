@@ -1,0 +1,9 @@
+# Kopieres til /home/andreas/.cloudflared/family-fitness.yml
+# Egen tunnel til Sundstrup Superstars, adskilt fra cf-dev-tunnel og dens generator.
+tunnel: 16b1d4ac-8187-4aca-9701-48ff276983e9
+credentials-file: /home/andreas/.cloudflared/16b1d4ac-8187-4aca-9701-48ff276983e9.json
+
+ingress:
+  - hostname: familie.på-mål.dk
+    service: http://localhost:8787
+  - service: http_status:404

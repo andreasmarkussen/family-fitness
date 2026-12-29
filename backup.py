@@ -4,9 +4,8 @@ import sqlite3
 from datetime import datetime
 from pathlib import Path
 
-from app import ROOT, load_env
+from app import ROOT
 
-load_env()
 src = Path(os.environ.get("DB_PATH") or ROOT / "data" / "superstars.db")
 dst_dir = src.parent / "backup"
 dst_dir.mkdir(exist_ok=True)

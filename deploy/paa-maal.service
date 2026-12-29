@@ -7,7 +7,7 @@ Wants=network-online.target
 User=BRUGER
 WorkingDirectory=/opt/paa-maal
 EnvironmentFile=/opt/paa-maal/.env
-ExecStart=/opt/paa-maal/.venv/bin/gunicorn -w 1 --threads 4 -b 127.0.0.1:8080 app:app
+ExecStart=/opt/paa-maal/.venv/bin/gunicorn -w 1 --threads 4 -b 127.0.0.1:8787 app:app
 Restart=always
 RestartSec=5
 

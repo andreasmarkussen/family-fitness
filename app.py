@@ -13,6 +13,11 @@ from flask import Flask, Response, jsonify, request, send_from_directory
 
 from store import Store
 
+from dotenv import load_dotenv
+
+ROOT = Path(__file__).parent
+load_dotenv(ROOT / ".env")
+
 ROOT = Path(__file__).parent
 TZ = ZoneInfo("Europe/Copenhagen")
 LOG_DAYS = 120  # så langt tilbage sender vi loggen til telefonen
@@ -234,4 +239,4 @@ def robots():
 
 
 if __name__ == "__main__":
-    app.run(host="127.0.0.1", port=int(os.environ.get("PORT", 8080)), debug=True)
+    app.run(host=os.environ.get("HOST", "127.0.0.1"), port=int(os.environ["PORT"]), debug=True)

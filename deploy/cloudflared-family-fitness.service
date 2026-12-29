@@ -1,0 +1,15 @@
+# Kopieres til /etc/systemd/system/cloudflared-family-fitness.service
+[Unit]
+Description=Cloudflare Tunnel (family-fitness)
+After=network.target network-online.target
+Wants=network-online.target
+
+[Service]
+Type=notify
+User=andreas
+ExecStart=/usr/local/bin/cloudflared --config /home/andreas/.cloudflared/family-fitness.yml tunnel run
+Restart=always
+RestartSec=5s
+
+[Install]
+WantedBy=multi-user.target
