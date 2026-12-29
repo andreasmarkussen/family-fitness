@@ -1,6 +1,6 @@
 # Sundstrup Superstars – produktbeskrivelse (PRD)
 
-Version 1, 29. december 2026. Beskriver appen, som den er bygget nu, og hvad der bevidst er udeladt.
+Version 1.1, 29. december 2026. Beskriver appen, som den er bygget nu, og hvad der bevidst er udeladt.
 
 ## Formål
 
@@ -82,7 +82,7 @@ Alt, der sletter, kræver to tryk.
 |---|---|
 | Uge | Mandag til søndag. |
 | Plan | Et antal gange om ugen pr. aktivitet. Der er ingen faste ugedage. |
-| Registrering | Højst én pr. aktivitet pr. dag, og kun for dags dato. Administratorer kan registrere tilbage i tid. |
+| Registrering | Højst én pr. aktivitet pr. dag, og kun for den dag, man trykker. Administratorer kan registrere tilbage i tid. |
 | Fortryd | Kun dagens registrering, og kun samme dag. Ældre fejl rettes af en administrator. |
 | Næste gang | Sidste træning plus et jævnt interval: 3 gange om ugen giver hver 2. dag, 2 gange giver hver 3. dag. Har man aldrig trænet aktiviteten, er næste gang i dag. |
 | Point | Antal gennemførte planlagte træninger i ugen delt med ugens plan. Følger man hele planen, får man 100 %. |
@@ -91,7 +91,16 @@ Alt, der sletter, kræver to tryk.
 
 ## Uden netforbindelse
 
-Siden åbner også uden net og viser de tal, der sidst blev hentet. Man kan ikke registrere uden net; appen viser en fejlbesked, og intet gemmes. Når en ny version af appen findes, henter telefonen den selv.
+Siden åbner også uden net og viser de tal, der sidst blev hentet.
+
+Man kan registrere og fortryde uden net. Trykket gemmes på telefonen, feltet bliver grønt med det samme, og en gul besked øverst viser, hvor mange registreringer der venter. De sendes automatisk, næste gang der er net, også hvis appen har været lukket i mellemtiden. Registreringen lander på den dag, man trykkede.
+
+- Indtil en registrering er sendt, kan de andre i familien ikke se den, og den tæller ikke på deres rangliste.
+- En registrering, der er mere end 7 dage gammel, når den sendes, bliver afvist.
+- Ventende registreringer ligger kun på den ene telefon. Slettes browserens data, er de væk.
+- Administration kræver net.
+
+Når en ny version af appen findes, henter telefonen den selv.
 
 ## Privatliv og adgang
 
@@ -100,7 +109,6 @@ Appen har ingen adgangskontrol ud over koden til administration. Alle med linket
 ## Bevidst udeladt i version 1
 
 - Varighed og noter på en træning. Der er gjort plads til dem, så de kan tilføjes senere.
-- Registrering uden net, som sendes, når forbindelsen er tilbage.
 - Påmindelser og beskeder.
 - Faste ugedage i planen.
 - Personlige mål ud over antal gange om ugen, f.eks. kilometer eller minutter.
